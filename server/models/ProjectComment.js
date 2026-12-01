@@ -34,6 +34,10 @@ const projectCommentSchema = new mongoose.Schema(
       trim: true,
       maxlength: 3000,
     },
+    hidden: {
+      type: Boolean,
+      default: false,
+    },
   },
   { timestamps: true }
 );

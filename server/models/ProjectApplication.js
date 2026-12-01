@@ -17,6 +17,11 @@ const projectApplicationSchema = new mongoose.Schema(
       trim: true,
       maxlength: 1000,
     },
+    requestedRole: {
+      type: String,
+      trim: true,
+      maxlength: 60,
+    },
     status: {
       type: String,
       enum: ["Pending", "Approved", "Declined"],

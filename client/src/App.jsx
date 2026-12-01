@@ -29,6 +29,7 @@ import MentorHome from './pages/mentor/MentorHome'
 import MentorProfile from './pages/mentor/MentorProfile'
 import MentorStudents from './pages/mentor/MentorStudents'
 import MentorProjects from './pages/mentor/MentorProjects'
+import MentorProjectRequests from './pages/mentor/MentorProjectRequests'
 import MentorRequests from './pages/mentor/MentorRequests'
 import MentorEvents from './pages/mentor/MentorEvents'
 import MentorMessages from './pages/mentor/MentorMessages'
@@ -38,6 +39,7 @@ import AdminDashboard from './pages/admin/AdminDashboard'
 import AdminStudents from './pages/admin/AdminStudents'
 import AdminMentors from './pages/admin/AdminMentors'
 import AdminProjects from './pages/admin/AdminProjects'
+import AdminProjectReports from './pages/admin/AdminProjectReports'
 import AdminEvents from './pages/admin/AdminEvents'
 import AdminStartups from './pages/admin/AdminStartups'
 import AdminSettings from './pages/admin/AdminSettings'
@@ -86,6 +88,7 @@ function AppRoutes() {
         <Route path="/mentor/students" element={<MentorStudents />} />
         <Route path="/mentor/projects" element={<MentorProjects />} />
         <Route path="/mentor/projects/:projectId" element={<ProjectWorkspace />} />
+        <Route path="/mentor/project-requests" element={<MentorProjectRequests />} />
         <Route path="/mentor/requests" element={<MentorRequests />} />
         <Route path="/mentor/events" element={<MentorEvents />} />
         <Route path="/mentor/messages" element={<MentorMessages />} />
@@ -98,6 +101,7 @@ function AppRoutes() {
         <Route path="/admin/mentors" element={<AdminMentors />} />
         <Route path="/admin/projects" element={<AdminProjects />} />
         <Route path="/admin/projects/:projectId" element={<ProjectWorkspace />} />
+        <Route path="/admin/project-reports" element={<AdminProjectReports />} />
         <Route path="/admin/events" element={<AdminEvents />} />
         <Route path="/admin/startups" element={<AdminStartups />} />
         <Route path="/admin/settings" element={<AdminSettings />} />

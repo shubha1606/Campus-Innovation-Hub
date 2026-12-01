@@ -3,7 +3,11 @@ const Mentor = require("../models/Mentor");
 const ProjectApplication = require("../models/ProjectApplication");
 const ProjectComment = require("../models/ProjectComment");
 const ProjectUpdate = require("../models/ProjectUpdate");
+const ProjectMentorRequest = require("../models/ProjectMentorRequest");
+const ProjectReport = require("../models/ProjectReport");
+const ProjectActivity = require("../models/ProjectActivity");
 const { getProjectMentorMatches: rankMentors } = require("../utils/mentorMatching");
+const { canViewProject } = require("../utils/projectAccess");
 const PROJECT_TYPES = ["Individual", "Group"];
 
 // Create Project
@@ -19,6 +23,8 @@ const createProject = async (req, res) => {
       githubUrl,
       liveDemoUrl,
       image,
+      maxTeamMembers,
+      neededRoles,
     } = req.body;
 
     if (!PROJECT_TYPES.includes(projectType)) {
@@ -37,6 +43,8 @@ const createProject = async (req, res) => {
       githubUrl,
       liveDemoUrl,
       image,
+      maxTeamMembers,
+      neededRoles: Array.isArray(neededRoles) ? neededRoles : [],
       createdBy: req.user._id,
     });
 
@@ -66,7 +74,9 @@ const getProjects = async (req, res) => {
     let projects;
 
     if (req.user.role === "admin" || req.user.role === "mentor") {
-      projects = await Project.find()
+      projects = await Project.find(
+        req.user.role === "admin" ? {} : { hidden: { $ne: true } }
+      )
         .populate("createdBy", "name email college")
         .sort({ createdAt: -1 });
     } else {
@@ -99,6 +109,9 @@ const getProjectById = async (req, res) => {
         message: "Project not found",
       });
     }
+    if (!canViewProject(project, req.user)) {
+      return res.status(404).json({ message: "Project not found" });
+    }
 
     res.status(200).json(project);
   } catch (error) {
@@ -119,6 +132,9 @@ const getProjectMentorMatches = async (req, res) => {
 
     const project = await Project.findById(req.params.id);
     if (!project) {
+      return res.status(404).json({ message: "Project not found" });
+    }
+    if (!canViewProject(project, req.user)) {
       return res.status(404).json({ message: "Project not found" });
     }
 
@@ -158,6 +174,18 @@ const updateProject = async (req, res) => {
       return res.status(400).json({
         message: "Project type must be Individual or Group",
       });
+    }
+    if (req.body.maxTeamMembers !== undefined) {
+      const maxTeamMembers = Number(req.body.maxTeamMembers);
+      if (!Number.isInteger(maxTeamMembers) || maxTeamMembers < project.teamMembers.length + 1 || maxTeamMembers > 50) {
+        return res.status(400).json({
+          message: `Team capacity must be between ${project.teamMembers.length + 1} and 50`,
+        });
+      }
+      req.body.maxTeamMembers = maxTeamMembers;
+    }
+    if (req.body.neededRoles !== undefined && !Array.isArray(req.body.neededRoles)) {
+      return res.status(400).json({ message: "neededRoles must be a list" });
     }
 
     Object.assign(project, req.body);
@@ -201,6 +229,9 @@ const deleteProject = async (req, res) => {
       ProjectApplication.deleteMany({ project: project._id }),
       ProjectComment.deleteMany({ project: project._id }),
       ProjectUpdate.deleteMany({ project: project._id }),
+      ProjectMentorRequest.deleteMany({ project: project._id }),
+      ProjectReport.deleteMany({ project: project._id }),
+      ProjectActivity.deleteMany({ project: project._id }),
     ]);
     await project.deleteOne();
 

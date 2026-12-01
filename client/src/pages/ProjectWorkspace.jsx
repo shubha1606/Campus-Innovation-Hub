@@ -9,11 +9,18 @@ import {
   deleteProjectUpdate,
   getMyProjectApplication,
   getProjectApplications,
+  getProjectActivity,
   getProjectById,
   getProjectComments,
+  getProjectMentorRequests,
   getProjectMentorMatches,
   getProjectUpdates,
+  moderateProjectComment,
+  moderateProjectUpdate,
+  reportProjectContent,
+  requestProjectMentor,
   reviewProjectApplication,
+  updateProjectSettings,
   updateProjectUpdate,
 } from '../services/api'
 import { useAuth } from '../context/AuthContext'
@@ -23,7 +30,10 @@ import toast from 'react-hot-toast'
 
 const EMPTY_UPDATE = { type: 'update', title: '', body: '', status: 'in_progress', dueDate: '' }
 
-const sameId = (value, id) => (typeof value === 'string' ? value : value?._id)?.toString() === id?.toString()
+const sameId = (value, id) => {
+  const valueId = value && typeof value === 'object' && '_id' in value ? value._id : value
+  return valueId?.toString() === id?.toString()
+}
 
 const statusLabels = {
   planned: 'Planned',
@@ -41,6 +51,8 @@ export default function ProjectWorkspace() {
   const [updates, setUpdates] = useState([])
   const [comments, setComments] = useState([])
   const [mentorMatches, setMentorMatches] = useState([])
+  const [mentorRequests, setMentorRequests] = useState([])
+  const [activity, setActivity] = useState([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [applicationMessage, setApplicationMessage] = useState('')
@@ -48,16 +60,34 @@ export default function ProjectWorkspace() {
   const [discussionBody, setDiscussionBody] = useState('')
   const [discussionKind, setDiscussionKind] = useState('question')
   const [replyDrafts, setReplyDrafts] = useState({})
+  const [requestedRole, setRequestedRole] = useState('')
+  const [mentorMessage, setMentorMessage] = useState('')
+  const [selectedMentor, setSelectedMentor] = useState('')
+  const [teamCapacity, setTeamCapacity] = useState(5)
+  const [neededRolesInput, setNeededRolesInput] = useState('')
+  const [applicationsOpen, setApplicationsOpen] = useState(true)
+  const [projectHidden, setProjectHidden] = useState(false)
+  const [showcaseForm, setShowcaseForm] = useState({ summary: '', outcomes: '', imageUrls: '', featured: false })
 
   const load = useCallback(async () => {
-    setLoading(true)
     try {
       const { data: projectData } = await getProjectById(projectId)
       setProject(projectData)
+      setTeamCapacity(projectData.maxTeamMembers || 5)
+      setNeededRolesInput((projectData.neededRoles || []).join(', '))
+      setApplicationsOpen(projectData.applicationsOpen !== false)
+      setProjectHidden(Boolean(projectData.hidden))
+      setShowcaseForm({
+        summary: projectData.showcase?.summary || '',
+        outcomes: projectData.showcase?.outcomes || '',
+        imageUrls: (projectData.showcase?.imageUrls || []).join('\n'),
+        featured: Boolean(projectData.showcase?.featured),
+      })
 
       const isOwner = sameId(projectData.createdBy, user?._id)
-      const requests = [getProjectUpdates(projectId), getProjectComments(projectId)]
+      const requests = [getProjectUpdates(projectId), getProjectComments(projectId), getProjectActivity(projectId)]
       const indexes = {}
+      indexes.activity = 2
 
       if (role === 'student') {
         indexes.application = requests.push(getMyProjectApplication(projectId)) - 1
@@ -65,14 +95,17 @@ export default function ProjectWorkspace() {
       }
       if (isOwner || role === 'admin') {
         indexes.applications = requests.push(getProjectApplications(projectId)) - 1
+        indexes.mentorRequests = requests.push(getProjectMentorRequests(projectId)) - 1
       }
 
       const results = await Promise.all(requests)
       setUpdates(results[0].data)
       setComments(results[1].data)
+      setActivity(results[indexes.activity].data)
       setApplication(indexes.application === undefined ? null : results[indexes.application].data)
       setMentorMatches(indexes.mentors === undefined ? [] : results[indexes.mentors].data)
       setApplications(indexes.applications === undefined ? [] : results[indexes.applications].data)
+      setMentorRequests(indexes.mentorRequests === undefined ? [] : results[indexes.mentorRequests].data)
     } catch (error) {
       setProject(null)
       toast.error(error.response?.data?.message || 'Failed to load project workspace')
@@ -82,7 +115,7 @@ export default function ProjectWorkspace() {
   }, [projectId, role, user])
 
   useEffect(() => {
-    load()
+    void Promise.resolve().then(load)
   }, [load])
 
   const isOwner = project && sameId(project.createdBy, user?._id)
@@ -95,14 +128,84 @@ export default function ProjectWorkspace() {
     event.preventDefault()
     setSaving(true)
     try {
-      const { data } = await createProjectApplication(projectId, { message: applicationMessage })
+      const { data } = await createProjectApplication(projectId, { message: applicationMessage, requestedRole })
       setApplication(data.application)
       setApplicationMessage('')
+      setRequestedRole('')
       toast.success('Join request sent')
     } catch (error) {
       toast.error(error.response?.data?.message || 'Could not send join request')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleSaveProjectSettings = async (event) => {
+    event.preventDefault()
+    setSaving(true)
+    try {
+      const { data } = await updateProjectSettings(projectId, {
+        maxTeamMembers: Number(teamCapacity),
+        neededRoles: neededRolesInput.split(',').map((roleName) => roleName.trim()).filter(Boolean),
+        applicationsOpen,
+        hidden: projectHidden,
+        showcase: {
+          ...showcaseForm,
+          imageUrls: showcaseForm.imageUrls.split('\n').map((url) => url.trim()).filter(Boolean),
+        },
+      })
+      setProject(data.project)
+      toast.success('Project settings saved')
+      await load()
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Could not save project settings')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleRequestMentor = async (event) => {
+    event.preventDefault()
+    if (!selectedMentor) return
+    setSaving(true)
+    try {
+      await requestProjectMentor(projectId, { mentorId: selectedMentor, message: mentorMessage })
+      setMentorMessage('')
+      toast.success('Mentor invitation sent')
+      await load()
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Could not invite mentor')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleReport = async (targetType, targetId) => {
+    const reason = window.prompt('Briefly explain why this content should be reviewed:')
+    if (!reason?.trim()) return
+    try {
+      await reportProjectContent(projectId, { targetType, targetId, reason })
+      toast.success('Report sent to the moderation team')
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Could not submit report')
+    }
+  }
+
+  const handleModerateUpdate = async (update) => {
+    try {
+      const { data } = await moderateProjectUpdate(projectId, update._id, { hidden: !update.hidden })
+      setUpdates((items) => items.map((item) => item._id === update._id ? data.update : item))
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Could not moderate update')
+    }
+  }
+
+  const handleModerateComment = async (comment) => {
+    try {
+      const { data } = await moderateProjectComment(projectId, comment._id, { hidden: !comment.hidden })
+      setComments((items) => items.map((item) => item._id === comment._id ? data.comment : item))
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Could not moderate discussion post')
     }
   }
 
@@ -143,6 +246,19 @@ export default function ProjectWorkspace() {
       setUpdates((items) => items.map((item) => item._id === update._id ? { ...item, status } : item))
     } catch (error) {
       toast.error(error.response?.data?.message || 'Could not update milestone')
+    }
+  }
+
+  const handleAssignMilestone = async (update, assignee) => {
+    try {
+      const { data } = await updateProjectUpdate(projectId, update._id, { assignee: assignee || null })
+      const assigneeInfo = [
+        project.createdBy,
+        ...(project.teamMembers || []),
+      ].find((member) => sameId(member, data.update.assignee))
+      setUpdates((items) => items.map((item) => item._id === update._id ? { ...item, assignee: assigneeInfo || null } : item))
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Could not assign milestone')
     }
   }
 
@@ -223,6 +339,7 @@ export default function ProjectWorkspace() {
           <div className="flex flex-wrap gap-2">
             {project.githubUrl && <a className="btn-secondary text-sm" href={project.githubUrl} target="_blank" rel="noreferrer">GitHub</a>}
             {project.liveDemoUrl && <a className="btn-secondary text-sm" href={project.liveDemoUrl} target="_blank" rel="noreferrer">Live demo</a>}
+            {!canManage && <button className="btn-secondary text-sm" onClick={() => handleReport('project', project._id)}>Report project</button>}
           </div>
         </div>
         {project.technologies?.length > 0 && (
@@ -236,7 +353,62 @@ export default function ProjectWorkspace() {
             {project.teamMembers.map((member) => member?.name).filter(Boolean).join(', ')}
           </div>
         )}
+        {project.showcase?.summary && (
+          <div className="mt-4 rounded-xl p-4" style={{ background: 'var(--surface2)' }}>
+            <h2 className="font-semibold text-sm" style={{ color: 'var(--text)' }}>Project showcase</h2>
+            <p className="text-sm mt-2 whitespace-pre-wrap" style={{ color: 'var(--muted)' }}>{project.showcase.summary}</p>
+            {project.showcase.outcomes && <p className="text-sm mt-2 whitespace-pre-wrap" style={{ color: 'var(--muted)' }}>{project.showcase.outcomes}</p>}
+            {project.showcase.imageUrls?.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-3">
+                {project.showcase.imageUrls.map((url) => (
+                  <img key={url} src={url} alt={`${project.title} showcase`} loading="lazy" className="rounded-lg w-full aspect-video object-cover" />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </section>
+
+      {canManage && (
+        <section className="card p-5">
+          <h2 className="font-semibold mb-3" style={{ color: 'var(--text)' }}>Team, applications, and showcase settings</h2>
+          <form onSubmit={handleSaveProjectSettings} className="space-y-3">
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="label" htmlFor="teamCapacity">Team capacity (including owner)</label>
+                <input id="teamCapacity" className="input" type="number" min={project.teamMembers?.length + 1} max="50" value={teamCapacity} onChange={(event) => setTeamCapacity(event.target.value)} />
+              </div>
+              <div>
+                <label className="label" htmlFor="neededRoles">Needed roles (comma-separated)</label>
+                <input id="neededRoles" className="input" value={neededRolesInput} onChange={(event) => setNeededRolesInput(event.target.value)} placeholder="Frontend, UX, Data" />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-4 text-sm" style={{ color: 'var(--muted)' }}>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={applicationsOpen} onChange={(event) => setApplicationsOpen(event.target.checked)} />
+                Accept team applications
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={projectHidden} onChange={(event) => setProjectHidden(event.target.checked)} />
+                Hide project from discovery
+              </label>
+            </div>
+            <div className="border-t pt-3 space-y-3" style={{ borderColor: 'var(--border)' }}>
+              <h3 className="text-sm font-medium" style={{ color: 'var(--text)' }}>Showcase</h3>
+              <textarea className="input min-h-[70px] resize-y" maxLength={1500} value={showcaseForm.summary} onChange={(event) => setShowcaseForm({ ...showcaseForm, summary: event.target.value })} placeholder="Short public summary of the project" />
+              <textarea className="input min-h-[70px] resize-y" maxLength={2000} value={showcaseForm.outcomes} onChange={(event) => setShowcaseForm({ ...showcaseForm, outcomes: event.target.value })} placeholder="Results, learnings, or outcomes" />
+              <textarea className="input min-h-[65px] resize-y" value={showcaseForm.imageUrls} onChange={(event) => setShowcaseForm({ ...showcaseForm, imageUrls: event.target.value })} placeholder="Showcase image URLs (one per line, up to 10)" />
+              <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--muted)' }}>
+                <input type="checkbox" checked={showcaseForm.featured} onChange={(event) => setShowcaseForm({ ...showcaseForm, featured: event.target.checked })} />
+                Feature in project showcase
+              </label>
+            </div>
+            <div className="flex justify-end">
+              <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</button>
+            </div>
+          </form>
+        </section>
+      )}
 
       {project.projectType === 'Group' && role === 'student' && !isOwner && !isMember && (
         <section className="card p-5">
@@ -247,10 +419,19 @@ export default function ProjectWorkspace() {
             <p className="text-sm mt-2 text-green-400">Your request was approved. You are a project member.</p>
           ) : (
             <form onSubmit={handleApplication} className="space-y-3 mt-3">
+              {!project.applicationsOpen && (
+                <p className="text-sm text-amber-400">This project has paused new applications.</p>
+              )}
               {application?.status === 'Declined' && (
                 <p className="text-sm text-amber-400">Your previous request was declined. You can send a new request.</p>
               )}
               <label className="label" htmlFor="applicationMessage">Tell the owner how you’d like to contribute (optional)</label>
+              {project.neededRoles?.length > 0 && (
+                <select className="input" value={requestedRole} onChange={(event) => setRequestedRole(event.target.value)} aria-label="Requested team role">
+                  <option value="">Select a role (optional)</option>
+                  {project.neededRoles.map((neededRole) => <option key={neededRole} value={neededRole}>{neededRole}</option>)}
+                </select>
+              )}
               <textarea
                 id="applicationMessage"
                 className="input min-h-[80px] resize-y"
@@ -259,7 +440,7 @@ export default function ProjectWorkspace() {
                 onChange={(event) => setApplicationMessage(event.target.value)}
                 placeholder="Share relevant skills, interests, or experience"
               />
-              <button type="submit" className="btn-primary" disabled={saving}>
+              <button type="submit" className="btn-primary" disabled={saving || !project.applicationsOpen}>
                 <Send size={14} /> {saving ? 'Sending…' : 'Request to join'}
               </button>
             </form>
@@ -279,6 +460,7 @@ export default function ProjectWorkspace() {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium" style={{ color: 'var(--text)' }}>{item.applicant?.name || 'Student'}</p>
                     <p className="text-xs mt-1 whitespace-pre-wrap" style={{ color: 'var(--muted)' }}>{item.message || 'No note included.'}</p>
+                    {item.requestedRole && <p className="text-xs mt-1" style={{ color: 'var(--gold)' }}>Requested role: {item.requestedRole}</p>}
                     {item.applicant?.skills?.length > 0 && (
                       <div className="flex flex-wrap gap-1 mt-2">
                         {item.applicant.skills.slice(0, 5).map((skill) => <span key={skill} className="badge badge-gold text-xs">{skill}</span>)}
@@ -334,6 +516,16 @@ export default function ProjectWorkspace() {
                   <input id="updateDueDate" type="date" className="input" value={updateForm.dueDate} onChange={(event) => setUpdateForm({ ...updateForm, dueDate: event.target.value })} />
                 </div>
               </div>
+              {updateForm.type === 'milestone' && (
+                <div>
+                  <label className="label" htmlFor="milestoneAssignee">Assign to (optional)</label>
+                  <select id="milestoneAssignee" className="input" value={updateForm.assignee || ''} onChange={(event) => setUpdateForm({ ...updateForm, assignee: event.target.value })}>
+                    <option value="">Unassigned</option>
+                    <option value={project.createdBy?._id}>{project.createdBy?.name} (owner)</option>
+                    {project.teamMembers?.map((member) => <option key={member._id} value={member._id}>{member.name}</option>)}
+                  </select>
+                </div>
+              )}
               <input className="input" value={updateForm.title} onChange={(event) => setUpdateForm({ ...updateForm, title: event.target.value })} placeholder={updateForm.type === 'milestone' ? 'Milestone title' : 'Update title'} maxLength={120} required />
               <textarea className="input min-h-[80px] resize-y" value={updateForm.body} onChange={(event) => setUpdateForm({ ...updateForm, body: event.target.value })} placeholder="Details" maxLength={5000} required />
               <div className="flex justify-end">
@@ -355,6 +547,7 @@ export default function ProjectWorkspace() {
                         <h3 className="font-medium text-sm" style={{ color: 'var(--text)' }}>{update.title}</h3>
                       </div>
                       <p className="text-xs mt-2 whitespace-pre-wrap" style={{ color: 'var(--muted)' }}>{update.body}</p>
+                      {update.assignee && <p className="text-xs mt-1" style={{ color: 'var(--gold)' }}>Assigned to {update.assignee.name}</p>}
                       <p className="text-xs mt-2" style={{ color: 'var(--muted2)' }}>
                         {update.author?.name || 'Project member'} · {formatDate(update.createdAt)}
                         {update.dueDate ? ` · Due ${formatDate(update.dueDate)}` : ''}
@@ -363,17 +556,35 @@ export default function ProjectWorkspace() {
                     <div className="flex items-center gap-2">
                       <span className="badge text-xs" style={{ background: 'var(--bg)', color: 'var(--muted)' }}>{statusLabels[update.status]}</span>
                       {canContribute && update.type === 'milestone' && (
-                        <select
-                          className="input py-1 text-xs w-auto"
-                          aria-label={`Update status for ${update.title}`}
-                          value={update.status}
-                          onChange={(event) => handleUpdateStatus(update, event.target.value)}
-                        >
-                          {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                        </select>
+                        <div className="flex flex-col gap-1">
+                          <select
+                            className="input py-1 text-xs w-auto"
+                            aria-label={`Update status for ${update.title}`}
+                            value={update.status}
+                            onChange={(event) => handleUpdateStatus(update, event.target.value)}
+                          >
+                            {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                          </select>
+                          <select
+                            className="input py-1 text-xs w-auto"
+                            aria-label={`Assign ${update.title}`}
+                            value={update.assignee?._id || ''}
+                            onChange={(event) => handleAssignMilestone(update, event.target.value)}
+                          >
+                            <option value="">Unassigned</option>
+                            <option value={project.createdBy?._id}>{project.createdBy?.name} (owner)</option>
+                            {project.teamMembers?.map((member) => <option key={member._id} value={member._id}>{member.name}</option>)}
+                          </select>
+                        </div>
                       )}
                       {canContribute && (
                         <button className="text-xs text-red-400" onClick={() => handleDeleteUpdate(update)} aria-label={`Delete ${update.title}`}>Delete</button>
+                      )}
+                      {canManage && (
+                        <button className="text-xs" style={{ color: 'var(--muted)' }} onClick={() => handleModerateUpdate(update)}>{update.hidden ? 'Restore' : 'Hide'}</button>
+                      )}
+                      {!canManage && role !== 'admin' && (
+                        <button className="text-xs" style={{ color: 'var(--muted)' }} onClick={() => handleReport('update', update._id)}>Report</button>
                       )}
                     </div>
                   </div>
@@ -403,8 +614,47 @@ export default function ProjectWorkspace() {
                   <Link to="/student/mentors" className="btn-secondary text-sm inline-flex">Browse all mentors</Link>
                 </div>
               )}
+              {canManage && mentorMatches.length > 0 && (
+                <form onSubmit={handleRequestMentor} className="space-y-2 mt-4 pt-4 border-t" style={{ borderColor: 'var(--border)' }}>
+                  <label className="label" htmlFor="mentorInvite">Invite a recommended mentor</label>
+                  <select id="mentorInvite" className="input" value={selectedMentor} onChange={(event) => setSelectedMentor(event.target.value)} required>
+                    <option value="">Select mentor</option>
+                    {mentorMatches.map(({ mentor }) => <option key={mentor._id} value={mentor._id}>{mentor.name}</option>)}
+                  </select>
+                  <textarea className="input min-h-[65px] resize-y" value={mentorMessage} onChange={(event) => setMentorMessage(event.target.value)} placeholder="What advice would help this project?" maxLength={1000} required />
+                  <button type="submit" className="btn-primary text-sm" disabled={saving}>Invite mentor</button>
+                </form>
+              )}
+              {canManage && mentorRequests.length > 0 && (
+                <div className="space-y-2 mt-4">
+                  <h3 className="text-sm font-medium" style={{ color: 'var(--text)' }}>Mentor invitations</h3>
+                  {mentorRequests.map((request) => (
+                    <p key={request._id} className="text-xs" style={{ color: 'var(--muted)' }}>
+                      {request.mentor?.name}: {request.status}
+                    </p>
+                  ))}
+                </div>
+              )}
             </section>
           )}
+
+          <section className="card p-5">
+            <h2 className="font-semibold mb-3" style={{ color: 'var(--text)' }}>Project activity</h2>
+            {activity.length === 0 ? (
+              <p className="text-sm" style={{ color: 'var(--muted)' }}>Activity will appear here as the team collaborates.</p>
+            ) : (
+              <div className="space-y-3">
+                {activity.slice(0, 12).map((item) => (
+                  <div key={item._id} className="border-l-2 pl-3" style={{ borderColor: 'var(--gold)' }}>
+                    <p className="text-xs" style={{ color: 'var(--text)' }}>{item.message}</p>
+                    <p className="text-xs mt-1" style={{ color: 'var(--muted2)' }}>
+                      {item.actor?.name || 'Campus Hub'} · {formatDate(item.createdAt)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
 
           <section className="card p-5">
             <div className="flex items-center gap-2 mb-3">
@@ -443,6 +693,8 @@ export default function ProjectWorkspace() {
                           <p className="text-xs mt-2 whitespace-pre-wrap" style={{ color: 'var(--muted)' }}>{comment.body}</p>
                         </div>
                         {canDelete && <button className="text-xs text-red-400 shrink-0" onClick={() => handleDeleteComment(comment)}>Delete</button>}
+                        {canManage && <button className="text-xs shrink-0" style={{ color: 'var(--muted)' }} onClick={() => handleModerateComment(comment)}>{comment.hidden ? 'Restore' : 'Hide'}</button>}
+                        {!canManage && role !== 'admin' && <button className="text-xs shrink-0" style={{ color: 'var(--muted)' }} onClick={() => handleReport('comment', comment._id)}>Report</button>}
                       </div>
                       <p className="text-xs mt-2" style={{ color: 'var(--muted2)' }}>{formatDate(comment.createdAt)}</p>
 
@@ -455,6 +707,9 @@ export default function ProjectWorkspace() {
                             </div>
                             {(role === 'admin' || isOwner || sameId(reply.author, user?._id)) && (
                               <button className="text-xs text-red-400 shrink-0" onClick={() => handleDeleteComment(reply)}>Delete</button>
+                            )}
+                            {!canManage && role !== 'admin' && (
+                              <button className="text-xs shrink-0" style={{ color: 'var(--muted)' }} onClick={() => handleReport('comment', reply._id)}>Report</button>
                             )}
                           </div>
                         </div>

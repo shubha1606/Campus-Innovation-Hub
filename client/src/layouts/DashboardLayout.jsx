@@ -1,8 +1,8 @@
 import { useState, useRef, useEffect } from 'react'
 import { NavLink, useNavigate, Outlet } from 'react-router-dom'
 import {
-  Menu, X, Sun, Moon, Search, LogOut, Settings, ChevronDown,
-  Home, User, FolderOpen, Calendar, Lightbulb, Users, MessageSquare,
+  Menu, X, Sun, Moon, Search, LogOut, Settings, ChevronDown, Flag, UserPlus,
+  Home, User, FolderOpen, Calendar, Users, MessageSquare,
   BarChart3, BookOpen, Rocket, Shield,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
@@ -29,6 +29,7 @@ const mentorNav = [
   { to: '/mentor/profile', icon: User, label: 'My Profile' },
   { to: '/mentor/students', icon: Users, label: 'Students' },
   { to: '/mentor/projects', icon: FolderOpen, label: 'Projects' },
+  { to: '/mentor/project-requests', icon: UserPlus, label: 'Project Invitations' },
   { to: '/mentor/requests', icon: BookOpen, label: 'Mentorship Requests' },
   { to: '/mentor/events', icon: Calendar, label: 'Events' },
   { to: '/mentor/messages', icon: MessageSquare, label: 'Messages' },
@@ -40,6 +41,7 @@ const adminNav = [
   { to: '/admin/students', icon: Users, label: 'Manage Students' },
   { to: '/admin/mentors', icon: User, label: 'Manage Mentors' },
   { to: '/admin/projects', icon: FolderOpen, label: 'Manage Projects' },
+  { to: '/admin/project-reports', icon: Flag, label: 'Project Reports' },
   { to: '/admin/events', icon: Calendar, label: 'Manage Events' },
   { to: '/admin/startups', icon: Rocket, label: 'Manage Startups' },
   { to: '/admin/settings', icon: Shield, label: 'Settings' },

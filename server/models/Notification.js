@@ -42,6 +42,7 @@ const notificationSchema = new mongoose.Schema(
         "teamRequest",
         "event",
         "idea",
+        "project",
         "system",
       ],
       required: true,

@@ -61,6 +61,17 @@ export const deleteProjectUpdate = (id, updateId) => api.delete(`/projects/${id}
 export const getProjectComments = (id) => api.get(`/projects/${id}/comments`)
 export const createProjectComment = (id, data) => api.post(`/projects/${id}/comments`, data)
 export const deleteProjectComment = (id, commentId) => api.delete(`/projects/${id}/comments/${commentId}`)
+export const getProjectActivity = (id) => api.get(`/projects/${id}/activity`)
+export const getFeaturedProjects = () => api.get('/projects/showcase')
+export const updateProjectSettings = (id, data) => api.put(`/projects/${id}/settings`, data)
+export const requestProjectMentor = (id, data) => api.post(`/projects/${id}/mentor-requests`, data)
+export const getProjectMentorRequests = (id) => api.get(id ? `/projects/${id}/mentor-requests` : '/projects/mentor-requests')
+export const respondToProjectMentorRequest = (requestId, data) => api.put(`/projects/mentor-requests/${requestId}`, data)
+export const reportProjectContent = (id, data) => api.post(`/projects/${id}/reports`, data)
+export const getProjectReports = () => api.get('/projects/moderation/reports')
+export const reviewProjectReport = (id, data) => api.put(`/projects/moderation/reports/${id}`, data)
+export const moderateProjectUpdate = (id, updateId, data) => api.put(`/projects/${id}/updates/${updateId}/moderate`, data)
+export const moderateProjectComment = (id, commentId, data) => api.put(`/projects/${id}/comments/${commentId}/moderate`, data)
 
 // Events
 export const getEvents = () => api.get('/events')

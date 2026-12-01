@@ -36,6 +36,15 @@ const projectUpdateSchema = new mongoose.Schema(
       default: "in_progress",
     },
     dueDate: Date,
+    assignee: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    hidden: {
+      type: Boolean,
+      default: false,
+    },
   },
   { timestamps: true }
 );

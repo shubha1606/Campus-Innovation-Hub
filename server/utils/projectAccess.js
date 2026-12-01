@@ -3,7 +3,8 @@ function getUserId(user) {
 }
 
 function isProjectOwner(project, user) {
-  return project.createdBy.toString() === getUserId(user);
+  const ownerId = project.createdBy?._id || project.createdBy;
+  return ownerId.toString() === getUserId(user);
 }
 
 function isProjectMember(project, user) {
@@ -19,7 +20,15 @@ function canContributeToProject(project, user) {
   return canManageProject(project, user) || isProjectMember(project, user);
 }
 
+function canViewProject(project, user) {
+  return !project.hidden ||
+    user?.role === "admin" ||
+    isProjectOwner(project, user) ||
+    isProjectMember(project, user);
+}
+
 module.exports = {
+  canViewProject,
   canContributeToProject,
   canManageProject,
   getUserId,
